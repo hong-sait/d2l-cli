@@ -113,7 +113,7 @@ Examples:
   d2l students search "Doe, John" --format json
 
 COURSE can be a numeric course ID, full course code, or unique short code.
-Search checks current-term courses; if no exact name matches, it suggests similar names.`)
+Search checks current-term courses and shows exact name matches before up to 25 similar names.`)
 	case "courses":
 		fmt.Fprintln(w, `Brightspace course commands
 
@@ -237,16 +237,11 @@ func runCLI(args []string, stdout, stderr io.Writer, socketPath string) error {
 			fmt.Fprintln(stderr, "Could not search students: "+safeCLIErr(err))
 			return err
 		}
-		if !result.ExactMatchFound {
-			if len(result.Matches) == 0 {
-				fmt.Fprintln(stderr, "No exact match or similar names found.")
-			} else {
-				plural := "s"
-				if len(result.Matches) == 1 {
-					plural = ""
-				}
-				fmt.Fprintf(stderr, "No exact match found. Showing %d similar name suggestion%s.\n", len(result.Matches), plural)
-			}
+		similarCount := len(result.Matches) - result.ExactMatchCount
+		if len(result.Matches) == 0 {
+			fmt.Fprintln(stderr, "No exact match or similar names found.")
+		} else if similarCount > 0 {
+			fmt.Fprintf(stderr, "Exact matches: %d. Similar names: %d (listed after exact matches).\n", result.ExactMatchCount, similarCount)
 		}
 		return writeStudentMatches(stdout, result.Matches, format)
 	}
@@ -650,7 +645,7 @@ func studentNameMatches(displayName, query string) bool {
 
 type studentSearchResult struct {
 	Matches         []studentMatch
-	ExactMatchFound bool
+	ExactMatchCount int
 }
 
 func nameEditDistance(left, right string) int {
@@ -733,21 +728,17 @@ func uniqueStudentMatches(matches []studentMatch) []studentMatch {
 }
 
 func selectStudentMatches(candidates []studentMatch, query string) studentSearchResult {
-	exact := make([]studentMatch, 0)
-	for _, match := range candidates {
-		if studentNameMatches(match.Name, query) {
-			exact = append(exact, match)
-		}
-	}
-	if len(exact) > 0 {
-		return studentSearchResult{Matches: uniqueStudentMatches(exact), ExactMatchFound: true}
-	}
 	type scoredMatch struct {
 		match studentMatch
 		score float64
 	}
+	exact := make([]studentMatch, 0)
 	similar := make([]scoredMatch, 0)
 	for _, match := range candidates {
+		if studentNameMatches(match.Name, query) {
+			exact = append(exact, match)
+			continue
+		}
 		if score, ok := similarNameScore(query, match.Name); ok {
 			similar = append(similar, scoredMatch{match: match, score: score})
 		}
@@ -762,11 +753,12 @@ func selectStudentMatches(candidates []studentMatch, query string) studentSearch
 	for _, item := range similar {
 		ordered = append(ordered, item.match)
 	}
-	unique := uniqueStudentMatches(ordered)
-	if len(unique) > 25 {
-		unique = unique[:25]
+	exact = uniqueStudentMatches(exact)
+	suggestions := uniqueStudentMatches(ordered)
+	return studentSearchResult{
+		Matches:         append(exact, suggestions[:min(len(suggestions), 25)]...),
+		ExactMatchCount: len(exact),
 	}
-	return studentSearchResult{Matches: unique}
 }
 
 func searchCurrentTermStudents(ctx context.Context, socket, query string, now time.Time) (studentSearchResult, error) {

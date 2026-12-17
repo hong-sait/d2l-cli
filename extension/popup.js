@@ -123,27 +123,29 @@ function assignmentsDropdown(courseId, requests) {
   });
   return dropdown;
 }
-function renderStudents(matches) {
-  const unique = new Map();
-  for (const match of matches) {
-    const courseKey = match.courseId || String(match.course || "").trim().replace(/\s+/g, " ");
-    const key = `${String(match.name || "").trim().replace(/\s+/g, " ")}\u0000${courseKey}`;
-    const previous = unique.get(key);
-    if (!previous || (!previous.studentId && match.studentId)) unique.set(key, match);
-  }
-  const displayedMatches = [...unique.values()];
+function renderStudents(exactMatches, suggestions) {
+  const matches = [...exactMatches, ...suggestions];
   studentResultBody.replaceChildren();
-  if (!displayedMatches.length) {
+  if (!matches.length) {
     const row = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 3;
     td.textContent = "No matching students found.";
     row.appendChild(td);
     studentResultBody.appendChild(row);
-    return displayedMatches;
+    return;
   }
   const assignmentRequests = new Map();
-  for (const match of displayedMatches) {
+  for (const [index, match] of matches.entries()) {
+    if (index === exactMatches.length) {
+      const divider = document.createElement("tr");
+      const heading = document.createElement("td");
+      heading.colSpan = 3;
+      heading.className = "similar-names-heading";
+      heading.textContent = "Similar names";
+      divider.appendChild(heading);
+      studentResultBody.appendChild(divider);
+    }
     const row = document.createElement("tr");
     cell(row, match.studentId);
     cell(row, match.name);
@@ -161,7 +163,6 @@ function renderStudents(matches) {
     row.appendChild(courseCell);
     studentResultBody.appendChild(row);
   }
-  return displayedMatches;
 }
 function readSearchCache() {
   return new Promise(resolve => chrome.storage.session.get(SEARCH_CACHE_KEY, result => {
@@ -188,32 +189,27 @@ function clearSearchResult(expired) {
   searchStatus.className = "status";
   searchStatus.textContent = expired ? "Search result expired after one minute. Run the search again." : "Open a Brightspace tab at learn.sait.ca to search.";
 }
-function showCachedSearch(cache) {
-  searchInput.value = cache.query;
-  const displayed = renderStudents(cache.matches);
-  const courseSummary = `Searched ${cache.searchedCourses} ${cache.term} course${cache.searchedCourses === 1 ? "" : "s"}.`;
-  if (cache.exactMatchFound) {
-    searchStatus.className = "status match-exact";
-    searchStatus.textContent = `${courseSummary} Found ${displayed.length} exact match${displayed.length === 1 ? "" : "es"}.`;
-  } else if (displayed.length) {
-    searchStatus.className = "status match-suggestions";
-    searchStatus.textContent = `No exact match found. Showing ${displayed.length} similar name suggestion${displayed.length === 1 ? "" : "s"}. ${courseSummary}`;
-  } else {
-    searchStatus.className = "status match-suggestions";
-    searchStatus.textContent = `No exact match or similar names found. ${courseSummary}`;
-  }
+function showStudentSearch({ searchedCourses, term, exactMatches, suggestions }) {
+  renderStudents(exactMatches, suggestions);
+  const courseSummary = `Searched ${searchedCourses} ${term} course${searchedCourses === 1 ? "" : "s"}.`;
+  const exactSummary = exactMatches.length === 1 ? "1 exact match" : `${exactMatches.length} exact matches`;
+  const similarSummary = suggestions.length === 1 ? "1 similar name" : `${suggestions.length} similar names`;
+  searchStatus.className = exactMatches.length ? "status match-exact" : "status match-suggestions";
+  searchStatus.textContent = `${courseSummary} Found ${exactSummary}${suggestions.length ? ` and ${similarSummary}` : ""}.`;
 }
 async function restoreSearchCache() {
   const cache = await readSearchCache();
   if (!cache) return;
   const expiresAt = Number(cache.expiresAt);
-  if (cache.version !== D2LM1.SEARCH_VERSION || !Number.isFinite(expiresAt) || expiresAt <= Date.now() || !Array.isArray(cache.matches) ||
+  if (cache.version !== D2LM1.SEARCH_VERSION || !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+      !Array.isArray(cache.exactMatches) || !Array.isArray(cache.suggestions) ||
       typeof cache.query !== "string" || typeof cache.term !== "string") {
     await removeSearchCache();
     clearSearchResult(true);
     return;
   }
-  showCachedSearch(cache);
+  searchInput.value = cache.query;
+  showStudentSearch(cache);
   searchExpiryTimer = setTimeout(async () => {
     await removeSearchCache();
     clearSearchResult(true);
@@ -258,25 +254,14 @@ searchForm.addEventListener("submit", async event => {
       searchStatus.textContent = "The extension is still running an older search worker. Reload the extension at chrome://extensions or edge://extensions, then search again.";
       return;
     }
-    const displayedMatches = renderStudents(response.data.matches);
-    const courseSummary = `Searched ${response.data.searchedCourses} ${response.data.term} course${response.data.searchedCourses === 1 ? "" : "s"}.`;
-    if (response.data.exactMatchFound) {
-      searchStatus.className = "status match-exact";
-      searchStatus.textContent = `${courseSummary} Found ${displayedMatches.length} exact match${displayedMatches.length === 1 ? "" : "es"}.`;
-    } else if (displayedMatches.length) {
-      searchStatus.className = "status match-suggestions";
-      searchStatus.textContent = `No exact match found. Showing ${displayedMatches.length} similar name suggestion${displayedMatches.length === 1 ? "" : "s"}. ${courseSummary}`;
-    } else {
-      searchStatus.className = "status match-suggestions";
-      searchStatus.textContent = `No exact match or similar names found. ${courseSummary}`;
-    }
+    showStudentSearch(response.data);
     const cache = {
       version: D2LM1.SEARCH_VERSION,
       query,
       term: response.data.term,
       searchedCourses: response.data.searchedCourses,
-      exactMatchFound: response.data.exactMatchFound === true,
-      matches: displayedMatches,
+      exactMatches: response.data.exactMatches,
+      suggestions: response.data.suggestions,
       expiresAt: Date.now() + 60_000
     };
     if (await writeSearchCache(cache)) {

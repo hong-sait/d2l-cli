@@ -6,7 +6,7 @@
   "use strict";
 
   const BASE = "https://learn.sait.ca";
-  const SEARCH_VERSION = 4;
+  const SEARCH_VERSION = 5;
   const TESTS = [
     { id: "M1-03", path: "/d2l/api/versions/", validate: versions },
     { id: "M1-04", path: "/d2l/api/lp/1.63/users/whoami", validate: profile },
@@ -301,8 +301,7 @@
     const unique = new Map();
     for (const match of matches) {
       const name = String(match.name || "").trim().replace(/\s+/g, " ");
-      const course = String(match.course || "").trim().replace(/\s+/g, " ");
-      const key = `${name.toLocaleLowerCase()}\u0000${course.toLocaleLowerCase()}`;
+      const key = `${name.toLocaleLowerCase()}\u0000${match.courseId}`;
       const previous = unique.get(key);
       if (!previous || (!previous.studentId && match.studentId)) unique.set(key, match);
     }
@@ -343,18 +342,21 @@
           course: course.name, code: course.code, normalizedName: name });
       }
     }
-    const exactMatches = dedupeStudentMatches(candidates.filter(match => {
+    const exact = [];
+    const similar = [];
+    for (const match of candidates) {
       const nameTerms = match.normalizedName.split(/\s+/);
-      return terms.every(token => nameTerms.includes(token));
-    }));
-    if (exactMatches.length) {
-      return { ok: true, data: { searchVersion: SEARCH_VERSION, term, searchedCourses: courses.length, exactMatchFound: true, matches: exactMatches } };
+      if (terms.every(token => nameTerms.includes(token))) {
+        exact.push(match);
+        continue;
+      }
+      const score = fuzzyNameScore(terms, match.normalizedName);
+      if (score !== null) similar.push({ match, score });
     }
-    const similar = candidates.map(match => ({ match, score: fuzzyNameScore(terms, match.normalizedName) }))
-      .filter(item => item.score !== null)
-      .sort((a, b) => a.score - b.score || a.match.name.localeCompare(b.match.name));
+    similar.sort((a, b) => a.score - b.score || a.match.name.localeCompare(b.match.name));
+    const exactMatches = dedupeStudentMatches(exact);
     const suggestions = dedupeStudentMatches(similar.map(item => item.match)).slice(0, 25);
-    return { ok: true, data: { searchVersion: SEARCH_VERSION, term, searchedCourses: courses.length, exactMatchFound: false, matches: suggestions } };
+    return { ok: true, data: { searchVersion: SEARCH_VERSION, term, searchedCourses: courses.length, exactMatches, suggestions } };
   }
   function invalidData() { return { ok: false, error: { code: "invalid_response", message: "Brightspace returned an unexpected response structure." } }; }
   function sanitizedReport(results, browser) {
