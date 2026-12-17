@@ -4,6 +4,22 @@
 
 This repository supports the CLI on macOS and Windows with Google Chrome or Microsoft Edge. Native Messaging hosts are registered per user and allow only the extension ID supplied during installation.
 
+## Install the browser extension first
+
+1. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge.
+2. Turn on **Developer mode**, select **Load unpacked**, and choose this repository's `extension/` directory.
+3. Copy the extension ID shown by the browser. You will need it when registering the Native Messaging host. Repeat these steps for each browser you want to use.
+
+If you only want to **use the extension to fuzzy search for a student's course and section** by name, **you're done**. You don't need to follow the remaining instructions.
+
+![dev-mode-load-ext](./README.assets/dev-mode-load-ext.webp)
+
+![install-extension](./README.assets/install-extension.webp)
+
+## Use the extension
+
+![use-ext-search-by-name](./README.assets/use-ext-search-by-name.webp)
+
 ## Architecture
 
 The terminal and browser host run as separate processes built from the same Go program. The extension service worker makes fixed, credentialed Brightspace requests; browser cookies stay in the browser. The current process and transport flow is shown below.
