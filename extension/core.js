@@ -167,6 +167,8 @@
       target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/content/root/` };
     } else if (operation === "students.list" && typeof params.courseId === "string" && /^\d{1,20}$/.test(params.courseId)) {
       target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/classlist/` };
+    } else if (operation === "assignments.list" && typeof params.courseId === "string" && /^\d{1,20}$/.test(params.courseId)) {
+      target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/dropbox/folders/` };
     } else return { ok: false, error: { code: "invalid_request", message: "Unsupported read-only operation." } };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -221,6 +223,16 @@
           .filter(item => item.displayName.length > 0 && item.displayName.length <= 256 && !/[\u0000-\u001f\u007f]/.test(item.displayName) &&
             item.studentId.length <= 128 && !/[\u0000-\u001f\u007f]/.test(item.studentId));
         return { ok: true, data: { students } };
+      }
+      if (operation === "assignments.list") {
+        if (!Array.isArray(body)) return invalidData();
+        const assignments = [];
+        for (const folder of body) {
+          const id = String(folder && folder.Id || "");
+          if (!/^\d{1,20}$/.test(id) || typeof folder.Name !== "string" || !folder.Name.trim()) return invalidData();
+          assignments.push({ id, name: folder.Name });
+        }
+        return { ok: true, data: { assignments } };
       }
       const modules = Array.isArray(body) ? body : (Array.isArray(body.Modules) ? body.Modules : null);
       if (!modules) return invalidData();

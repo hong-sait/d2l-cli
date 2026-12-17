@@ -61,10 +61,73 @@ function sendStudentSearch(query) {
     else resolve(response || { ok: false, error: { message: "Student search service did not respond." } });
   }));
 }
+function assignmentEditorUrl(courseId, folderId) {
+  const base64url = value => btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // Brightspace's course-scoped assignment editor route, as observed on SAIT.
+  const activityKey = base64url(`6605_2000_${folderId}`);
+  const editorKey = base64url(`${activityKey}.${courseId}`);
+  const query = new URLSearchParams({ cft: "dropbox", launchedFromLessons: "False",
+    returnUrl: `/d2l/lms/dropbox/admin/folders_manage.d2l?ou=${courseId}`, optOutUrl: "" });
+  return `${D2LM1.BASE}/d2l/le/activities/edit/${editorKey}?${query}#d2l-helper-availability`;
+}
+function assignmentsDropdown(courseId, requests) {
+  const dropdown = document.createElement("details");
+  dropdown.className = "assignments-dropdown";
+  const summary = document.createElement("summary");
+  summary.textContent = "Assignments";
+  const status = document.createElement("div");
+  status.setAttribute("role", "status");
+  const list = document.createElement("ul");
+  const fallback = document.createElement("a");
+  fallback.href = `${D2LM1.BASE}/d2l/lms/dropbox/admin/folders_manage.d2l?ou=${courseId}`;
+  fallback.target = "_blank";
+  fallback.rel = "noopener noreferrer";
+  fallback.textContent = "Open course Assignments page";
+  dropdown.append(summary, status, list, fallback);
+
+  let loading = false;
+  let loaded = false;
+  dropdown.addEventListener("toggle", async () => {
+    if (!dropdown.open || loading || loaded) return;
+    loading = true;
+    status.textContent = "Loading assignments…";
+    if (!requests.has(courseId)) {
+      const request = chrome.runtime.sendMessage({ type: "D2L_ASSIGNMENTS_LIST", courseId })
+        .catch(() => null)
+        .then(response => {
+          if (!response?.ok) requests.delete(courseId);
+          return response;
+        });
+      requests.set(courseId, request);
+    }
+    const response = await requests.get(courseId);
+    loading = false;
+    if (!response?.ok) {
+      const message = response?.error?.message || "Could not load assignments.";
+      status.textContent = `${message} Close and reopen Assignments to retry.`;
+      return;
+    }
+    loaded = true;
+    const { assignments } = response.data;
+    status.textContent = assignments.length ? "" : "No assignments found.";
+    for (const assignment of assignments) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = assignmentEditorUrl(courseId, assignment.id);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = assignment.name;
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+  });
+  return dropdown;
+}
 function renderStudents(matches) {
   const unique = new Map();
   for (const match of matches) {
-    const key = `${String(match.name || "").trim().replace(/\s+/g, " ")}\u0000${String(match.course || "").trim().replace(/\s+/g, " ")}`;
+    const courseKey = match.courseId || String(match.course || "").trim().replace(/\s+/g, " ");
+    const key = `${String(match.name || "").trim().replace(/\s+/g, " ")}\u0000${courseKey}`;
     const previous = unique.get(key);
     if (!previous || (!previous.studentId && match.studentId)) unique.set(key, match);
   }
@@ -79,6 +142,7 @@ function renderStudents(matches) {
     studentResultBody.appendChild(row);
     return displayedMatches;
   }
+  const assignmentRequests = new Map();
   for (const match of displayedMatches) {
     const row = document.createElement("tr");
     cell(row, match.studentId);
@@ -90,7 +154,7 @@ function renderStudents(matches) {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = match.course || "Open course";
-      courseCell.appendChild(link);
+      courseCell.append(link, assignmentsDropdown(String(match.courseId), assignmentRequests));
     } else {
       courseCell.textContent = match.course || "";
     }

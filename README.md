@@ -28,7 +28,7 @@ The terminal and browser host run as separate processes built from the same Go p
 
 ## macOS: install and connect Chrome
 
-You need Google Chrome, Go 1.23 or newer, and an account that can sign in to SAIT Brightspace.
+You need Google Chrome, Go 1.27 or newer, and an account that can sign in to SAIT Brightspace.
 
 1. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the repository's `extension/` directory.
 2. On the extension's details page, copy its **ID**. Loading the extension from a different directory can change that ID, so use the ID Chrome currently shows.

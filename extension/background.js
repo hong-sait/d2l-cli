@@ -26,6 +26,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, error: { message: "Student search failed; check Brightspace access and retry." } }));
     return true;
   }
+  if (message.type === "D2L_ASSIGNMENTS_LIST") {
+    D2LM1.fetchReadOperation("assignments.list", { courseId: message.courseId }, fetch).then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: { message: "Could not load assignments." } }));
+    return true;
+  }
 });
 
 chrome.runtime.onStartup.addListener(ensureNativePort);
