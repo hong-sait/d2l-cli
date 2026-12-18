@@ -10,6 +10,10 @@ Brightspace D2L Helper is a Chrome and Microsoft Edge extension for instructors 
 - Reuse cached course and student lists for five minutes. Select **Refresh student list** to fetch them again.
 - Run read-only authentication checks from the **Testing** tab.
 
+## Install from Chrome Web Store
+
+https://chromewebstore.google.com/detail/brightspace-d2l-helper/lldlfdndlmhhenoeakckjbkbblpihbgg
+
 ## Install from source
 
 You need Google Chrome or Microsoft Edge and a SAIT Brightspace account with access to the courses you want to search.
