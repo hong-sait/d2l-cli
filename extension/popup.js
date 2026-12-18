@@ -4,8 +4,6 @@ const copyButton = document.getElementById("copy");
 const statusMessage = document.getElementById("message");
 const resultBody = document.getElementById("results");
 const reportBox = document.getElementById("report");
-const nativeButton = document.getElementById("native");
-const nativeMessage = document.getElementById("native-message");
 const searchForm = document.getElementById("student-search-form");
 const searchButton = document.getElementById("student-search-button");
 const searchInput = document.getElementById("student-query");
@@ -319,17 +317,4 @@ copyButton.addEventListener("click", async () => {
     reportBox.focus(); reportBox.select();
     statusMessage.textContent = "Clipboard access unavailable; select and copy the sanitized report above.";
   }
-});
-nativeButton.addEventListener("click", () => {
-  nativeButton.disabled = true;
-  nativeMessage.textContent = "Checking the registered native host…";
-  chrome.runtime.sendMessage({ type: "D2L_M2_NATIVE_PING" }, response => {
-    nativeButton.disabled = false;
-    if (chrome.runtime.lastError) {
-      nativeMessage.textContent = "Native Messaging check failed. Reload the extension and try again.";
-      return;
-    }
-    nativeMessage.textContent = response && response.ok ? response.message :
-      (response && response.error) || "Native Messaging check failed.";
-  });
 });
