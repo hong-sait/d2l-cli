@@ -169,6 +169,8 @@
       target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/classlist/` };
     } else if (operation === "assignments.list" && typeof params.courseId === "string" && /^\d{1,20}$/.test(params.courseId)) {
       target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/dropbox/folders/` };
+    } else if (operation === "tests.list" && typeof params.courseId === "string" && /^\d{1,20}$/.test(params.courseId)) {
+      target = { product: "le", route: version => `/d2l/api/le/${version}/${params.courseId}/quizzes/` };
     } else return { ok: false, error: { code: "invalid_request", message: "Unsupported read-only operation." } };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -195,6 +197,29 @@
       if (!/(?:^|\/)json$/i.test(type) && !/\+json$/i.test(type)) return { ok: false, error: { code: "invalid_response", message: "Brightspace returned a non-JSON response." } };
       let body;
       try { body = await response.json(); } catch (_) { return { ok: false, error: { code: "invalid_response", message: "Brightspace returned invalid JSON." } }; }
+      if (operation === "tests.list") {
+        const tests = [];
+        const seen = new Set([BASE + path]);
+        for (let page = 0; page < 100; page++) {
+          if (!body || !Array.isArray(body.Objects) || !(body.Next === null || typeof body.Next === "string")) return invalidData();
+          for (const quiz of body.Objects) {
+            const id = String(quiz && quiz.QuizId || "");
+            if (!/^\d{1,20}$/.test(id) || typeof quiz.Name !== "string" || !quiz.Name.trim()) return invalidData();
+            tests.push({ id, name: quiz.Name });
+          }
+          if (body.Next === null) return { ok: true, data: { tests } };
+          const next = new URL(body.Next, BASE);
+          if (next.origin !== BASE || next.pathname !== path || seen.has(next.href)) return invalidData();
+          seen.add(next.href);
+          const nextResponse = await fetchImpl(next.href, { method: "GET", credentials: "include", redirect: "follow", cache: "no-store", signal: controller.signal, headers: { "Accept": "application/json" } });
+          if (nextResponse.redirected || !nextResponse.url.startsWith(BASE + "/")) return { ok: false, error: { code: "auth_required", message: "Sign in to Brightspace and retry." } };
+          if (!nextResponse.ok) return { ok: false, error: { code: "http_error", message: `Brightspace returned HTTP ${nextResponse.status}.` } };
+          const nextType = (nextResponse.headers.get("content-type") || "").split(";")[0].trim();
+          if (!/(?:^|\/)json$/i.test(nextType) && !/\+json$/i.test(nextType)) return invalidData();
+          try { body = await nextResponse.json(); } catch (_) { return invalidData(); }
+        }
+        return { ok: false, error: { code: "limit_exceeded", message: "Too many test pages to load." } };
+      }
       if (operation === "api.versions") {
         if (!Array.isArray(body)) return invalidData();
         const products = new Map(body.filter(x => x && (x.ProductCode === "lp" || x.ProductCode === "le")).map(x => [x.ProductCode, x]));

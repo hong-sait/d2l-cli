@@ -3,11 +3,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -104,7 +106,7 @@ func printUsage(w io.Writer, topic string) {
 
 Usage:
   d2l students list --course COURSE [--format table|json|csv]
-  d2l students search NAME [--format table|json|csv]
+  d2l students search NAME [--assignments] [--tests] [--format table|json|csv]
 
 Examples:
   d2l students list --course 302b
@@ -155,7 +157,7 @@ Usage:
   d2l courses list [--all] [--active] [--format table|json|csv]
   d2l content list --course ID [--format table|json|csv]
   d2l students list --course COURSE [--format table|json|csv]
-  d2l students search NAME [--format table|json|csv]
+  d2l students search NAME [--assignments] [--tests] [--format table|json|csv]
 
 Examples:
   d2l courses list
@@ -243,6 +245,18 @@ func runCLI(args []string, stdout, stderr io.Writer, socketPath string) error {
 		} else if similarCount > 0 {
 			fmt.Fprintf(stderr, "Exact matches: %d. Similar names: %d (listed after exact matches).\n", result.ExactMatchCount, similarCount)
 		}
+		showAssignments, showTests := false, false
+		for _, arg := range args {
+			showAssignments = showAssignments || arg == "--assignments"
+			showTests = showTests || arg == "--tests"
+		}
+		if showAssignments || showTests {
+			if err := writeStudentMatchesWithActivities(ctx, socketPath, stdout, result.Matches, format, showAssignments, showTests); err != nil {
+				fmt.Fprintln(stderr, err)
+				return err
+			}
+			return nil
+		}
 		return writeStudentMatches(stdout, result.Matches, format)
 	}
 	courses, err := listCourses(ctx, socketPath, activeOnly)
@@ -329,6 +343,7 @@ func safeCLIErr(err error) string {
 
 func parseCLI(args []string) (command, format string, active bool, course string, err error) {
 	all := false
+	activityFlags := make(map[string]bool)
 	if len(args) == 1 && args[0] == "status" {
 		return "status", "table", false, "", nil
 	}
@@ -354,6 +369,11 @@ func parseCLI(args []string) (command, format string, active bool, course string
 			continue
 		}
 		switch args[i] {
+		case "--assignments", "--tests":
+			if command != "students search" || activityFlags[args[i]] {
+				return "", "", false, "", fmt.Errorf("invalid option")
+			}
+			activityFlags[args[i]] = true
 		case "--all":
 			if command != "courses list" || all {
 				return "", "", false, "", fmt.Errorf("invalid option")
@@ -808,6 +828,134 @@ func writeStudentMatches(w io.Writer, matches []studentMatch, format string) err
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", match.StudentID, match.Name, match.CourseID, match.Course)
 	}
 	return writer.Flush()
+}
+
+type activityLink struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type studentWithActivities struct {
+	studentMatch
+	Assignments *[]activityLink `json:"assignments,omitempty"`
+	Tests       *[]activityLink `json:"tests,omitempty"`
+}
+
+func writeStudentMatchesWithActivities(ctx context.Context, socket string, w io.Writer, matches []studentMatch, format string, showAssignments, showTests bool) error {
+	type courseActivities struct{ assignments, tests []activityLink }
+	courses := make(map[string]courseActivities)
+	rows := make([]studentWithActivities, 0, len(matches))
+	for _, match := range matches {
+		activities, found := courses[match.CourseID]
+		if !found {
+			for _, op := range []struct {
+				enabled   bool
+				operation string
+			}{{showAssignments, "assignments.list"}, {showTests, "tests.list"}} {
+				if !op.enabled {
+					continue
+				}
+				params, _ := json.Marshal(map[string]string{"courseId": match.CourseID})
+				response, err := callBridge(ctx, socket, op.operation, params)
+				if err != nil {
+					return fmt.Errorf("could not load %s for course %s: %w", op.operation, match.CourseID, err)
+				}
+				if !response.OK || response.Data == nil {
+					return fmt.Errorf("could not load %s for course %s", op.operation, match.CourseID)
+				}
+				items := response.Data.Assignments
+				if op.operation == "tests.list" {
+					items = response.Data.Tests
+				}
+				links := make([]activityLink, 0, len(items))
+				for _, item := range items {
+					var link string
+					if op.operation == "tests.list" {
+						link = "https://learn.sait.ca/d2l/lms/quizzing/admin/modify/quiz_newedit_properties.d2l?qi=" + item.ID + "&ou=" + match.CourseID
+					} else {
+						key := base64.RawURLEncoding.EncodeToString([]byte("6605_2000_" + item.ID))
+						key = base64.RawURLEncoding.EncodeToString([]byte(key + "." + match.CourseID))
+						query := url.Values{"cft": {"dropbox"}, "launchedFromLessons": {"False"}, "returnUrl": {"/d2l/lms/dropbox/admin/folders_manage.d2l?ou=" + match.CourseID}, "optOutUrl": {""}}
+						link = "https://learn.sait.ca/d2l/le/activities/edit/" + key + "?" + query.Encode() + "#d2l-helper-availability"
+					}
+					links = append(links, activityLink{Name: item.Name, URL: link})
+				}
+				if op.operation == "tests.list" {
+					activities.tests = links
+				} else {
+					activities.assignments = links
+				}
+			}
+			courses[match.CourseID] = activities
+		}
+		row := studentWithActivities{studentMatch: match}
+		if showAssignments {
+			row.Assignments = &activities.assignments
+		}
+		if showTests {
+			row.Tests = &activities.tests
+		}
+		rows = append(rows, row)
+	}
+	if format == "json" {
+		return json.NewEncoder(w).Encode(rows)
+	}
+	if format == "csv" {
+		writer := csv.NewWriter(w)
+		header := []string{"student_id", "name", "course_id", "course"}
+		if showAssignments {
+			header = append(header, "assignments")
+		}
+		if showTests {
+			header = append(header, "tests")
+		}
+		if err := writer.Write(header); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			fields := []string{row.StudentID, row.Name, row.CourseID, row.Course}
+			if showAssignments {
+				data, _ := json.Marshal(row.Assignments)
+				fields = append(fields, string(data))
+			}
+			if showTests {
+				data, _ := json.Marshal(row.Tests)
+				fields = append(fields, string(data))
+			}
+			if err := writer.Write(fields); err != nil {
+				return err
+			}
+		}
+		writer.Flush()
+		return writer.Error()
+	}
+	for _, row := range rows {
+		if _, err := fmt.Fprintf(w, "%s  %s  %s  %s\n", row.StudentID, row.Name, row.CourseID, row.Course); err != nil {
+			return err
+		}
+		for _, group := range []struct {
+			title string
+			links *[]activityLink
+		}{{"Assignments", row.Assignments}, {"Tests", row.Tests}} {
+			if group.links == nil {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "  %s:\n", group.title); err != nil {
+				return err
+			}
+			if len(*group.links) == 0 {
+				if _, err := fmt.Fprintln(w, "    None"); err != nil {
+					return err
+				}
+			}
+			for _, link := range *group.links {
+				if _, err := fmt.Fprintf(w, "    %s\n      %s\n", link.Name, link.URL); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func collectCourses(activeOnly bool, fetchPage func(string) (native.Response, error)) ([]native.Course, error) {

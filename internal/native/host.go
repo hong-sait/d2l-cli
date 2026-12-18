@@ -46,7 +46,7 @@ func DecodeExtensionResponse(body []byte) (Response, error) {
 				return Response{}, fmt.Errorf("%w: unsafe response value", ErrInvalidFrame)
 			}
 		}
-		if len(response.Data.Versions) > 16 || len(response.Data.Courses) > 2000 || len(response.Data.Content) > 2000 || len(response.Data.Students) > 2000 {
+		if len(response.Data.Versions) > 16 || len(response.Data.Courses) > 2000 || len(response.Data.Content) > 2000 || len(response.Data.Students) > 2000 || len(response.Data.Assignments) > 2000 || len(response.Data.Tests) > 2000 {
 			return Response{}, fmt.Errorf("%w: response collection exceeds limit", ErrInvalidFrame)
 		}
 		for _, item := range response.Data.Versions {
@@ -66,6 +66,11 @@ func DecodeExtensionResponse(body []byte) (Response, error) {
 		}
 		for _, item := range response.Data.Students {
 			if !safeResponseText(item.StudentID, 128) || !safeResponseText(item.DisplayName, 256) {
+				return Response{}, ErrInvalidFrame
+			}
+		}
+		for _, item := range append(response.Data.Assignments, response.Data.Tests...) {
+			if !isDecimalID(item.ID) || item.ID == "" || !safeResponseText(item.Name, 512) {
 				return Response{}, ErrInvalidFrame
 			}
 		}
@@ -91,14 +96,16 @@ type Response struct {
 }
 
 type ResponseData struct {
-	Status     string        `json:"status,omitempty"`
-	Identifier string        `json:"Identifier,omitempty"`
-	UniqueName string        `json:"UniqueName,omitempty"`
-	Versions   []APIVersion  `json:"versions,omitempty"`
-	Courses    []Course      `json:"courses,omitempty"`
-	Content    []ContentItem `json:"content,omitempty"`
-	Students   []Student     `json:"students,omitempty"`
-	Paging     *Paging       `json:"paging,omitempty"`
+	Status      string        `json:"status,omitempty"`
+	Identifier  string        `json:"Identifier,omitempty"`
+	UniqueName  string        `json:"UniqueName,omitempty"`
+	Versions    []APIVersion  `json:"versions,omitempty"`
+	Courses     []Course      `json:"courses,omitempty"`
+	Content     []ContentItem `json:"content,omitempty"`
+	Students    []Student     `json:"students,omitempty"`
+	Assignments []Activity    `json:"assignments"`
+	Tests       []Activity    `json:"tests"`
+	Paging      *Paging       `json:"paging,omitempty"`
 }
 
 type APIVersion struct {
@@ -121,6 +128,10 @@ type ContentItem struct {
 type Student struct {
 	StudentID   string `json:"studentId"`
 	DisplayName string `json:"displayName"`
+}
+type Activity struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 type Paging struct {
 	Bookmark     string `json:"bookmark,omitempty"`
@@ -147,7 +158,7 @@ func ValidateRequest(request Request) error {
 			allowed = []string{"bookmark"}
 		case "content.list":
 			allowed = []string{"courseId"}
-		case "students.list":
+		case "students.list", "assignments.list", "tests.list":
 			allowed = []string{"courseId"}
 		default:
 			return ErrInvalidFrame
@@ -163,7 +174,7 @@ func ValidateRequest(request Request) error {
 			if json.Unmarshal(params[key], &value) != nil || len(value) > 128 {
 				return ErrInvalidFrame
 			}
-			if (request.Operation == "content.list" || request.Operation == "students.list") && (value == "" || !isDecimalID(value)) {
+			if (request.Operation == "content.list" || request.Operation == "students.list" || request.Operation == "assignments.list" || request.Operation == "tests.list") && (value == "" || !isDecimalID(value)) {
 				return ErrInvalidFrame
 			}
 			if request.Operation == "courses.page" && strings.ContainsAny(value, "\r\n\x00") {

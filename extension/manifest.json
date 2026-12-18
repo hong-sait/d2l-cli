@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Brightspace D2L Helper",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Helpful tools for SAIT Brightspace, including student search and the read-only CLI bridge.",
   "permissions": ["activeTab", "nativeMessaging", "storage"],
   "host_permissions": ["https://learn.sait.ca/*"],

@@ -105,6 +105,8 @@ For `students list`, the course selector can be a numeric Brightspace course ID,
 
 `students search` accepts `Last, First`, `First Last`, or a single first or last name. Exact matching ignores order and punctuation and matches whole name tokens. It lists exact matches first, followed by up to 25 similar names ranked by closeness. When it shows similar names, it prints the counts to stderr. Output includes student ID, name, course ID, and course name. It searches your current-term course offerings. A student enrolled in multiple matching courses appears once per course. This command may take longer because it reads each current-term classlist.
 
+Add `--assignments`, `--tests`, or both to include each matched course's activity names and editor URLs, for example `d2l students search jack --assignments --tests`. JSON includes arrays of names and URLs. CSV contains those arrays as JSON in the corresponding columns. The extension and native host must be updated for these options.
+
 `courses list` emits only `id` and `name` in table, CSV, and JSON output. `students list` emits `student_id` and `name`; the ID is the nine-digit Brightspace username when available. Course and classlist visibility depend on your Brightspace permissions. Redirected output files may contain student information, so store and share them appropriately.
 
 Run `d2l --help` for all commands and examples, or `d2l students`, `d2l courses`, or `d2l content` for focused help. Errors go to standard error and failed commands exit with a nonzero status.

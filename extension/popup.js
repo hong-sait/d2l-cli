@@ -70,19 +70,20 @@ function assignmentEditorUrl(courseId, folderId) {
     returnUrl: `/d2l/lms/dropbox/admin/folders_manage.d2l?ou=${courseId}`, optOutUrl: "" });
   return `${D2LM1.BASE}/d2l/le/activities/edit/${editorKey}?${query}#d2l-helper-availability`;
 }
-function assignmentsDropdown(courseId, requests) {
+function assignmentsDropdown(courseId, requests, isTest = false) {
   const dropdown = document.createElement("details");
   dropdown.className = "assignments-dropdown";
   const summary = document.createElement("summary");
-  summary.textContent = "Assignments";
+  summary.textContent = isTest ? "Tests" : "Assignments";
   const status = document.createElement("div");
   status.setAttribute("role", "status");
   const list = document.createElement("ul");
   const fallback = document.createElement("a");
-  fallback.href = `${D2LM1.BASE}/d2l/lms/dropbox/admin/folders_manage.d2l?ou=${courseId}`;
+  fallback.href = isTest ? `${D2LM1.BASE}/d2l/lms/quizzing/admin/quizzes_manage.d2l?ou=${courseId}` :
+    `${D2LM1.BASE}/d2l/lms/dropbox/admin/folders_manage.d2l?ou=${courseId}`;
   fallback.target = "_blank";
   fallback.rel = "noopener noreferrer";
-  fallback.textContent = "Open course Assignments page";
+  fallback.textContent = isTest ? "Open course Tests page" : "Open course Assignments page";
   dropdown.append(summary, status, list, fallback);
 
   let loading = false;
@@ -90,9 +91,9 @@ function assignmentsDropdown(courseId, requests) {
   dropdown.addEventListener("toggle", async () => {
     if (!dropdown.open || loading || loaded) return;
     loading = true;
-    status.textContent = "Loading assignments…";
+    status.textContent = isTest ? "Loading tests…" : "Loading assignments…";
     if (!requests.has(courseId)) {
-      const request = chrome.runtime.sendMessage({ type: "D2L_ASSIGNMENTS_LIST", courseId })
+      const request = chrome.runtime.sendMessage({ type: isTest ? "D2L_TESTS_LIST" : "D2L_ASSIGNMENTS_LIST", courseId })
         .catch(() => null)
         .then(response => {
           if (!response?.ok) requests.delete(courseId);
@@ -103,17 +104,17 @@ function assignmentsDropdown(courseId, requests) {
     const response = await requests.get(courseId);
     loading = false;
     if (!response?.ok) {
-      const message = response?.error?.message || "Could not load assignments.";
-      status.textContent = `${message} Close and reopen Assignments to retry.`;
+      const message = response?.error?.message || (isTest ? "Could not load tests." : "Could not load assignments.");
+      status.textContent = `${message} Close and reopen ${summary.textContent} to retry.`;
       return;
     }
     loaded = true;
-    const { assignments } = response.data;
-    status.textContent = assignments.length ? "" : "No assignments found.";
-    for (const assignment of assignments) {
+    const items = isTest ? response.data.tests : response.data.assignments;
+    status.textContent = items.length ? "" : (isTest ? "No tests found." : "No assignments found.");
+    for (const assignment of items) {
       const item = document.createElement("li");
       const link = document.createElement("a");
-      link.href = assignmentEditorUrl(courseId, assignment.id);
+      link.href = isTest ? `${D2LM1.BASE}/d2l/lms/quizzing/admin/modify/quiz_newedit_properties.d2l?qi=${assignment.id}&ou=${courseId}` : assignmentEditorUrl(courseId, assignment.id);
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = assignment.name;
@@ -136,6 +137,7 @@ function renderStudents(exactMatches, suggestions) {
     return;
   }
   const assignmentRequests = new Map();
+  const testRequests = new Map();
   for (const [index, match] of matches.entries()) {
     if (index === exactMatches.length) {
       const divider = document.createElement("tr");
@@ -156,7 +158,8 @@ function renderStudents(exactMatches, suggestions) {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = match.course || "Open course";
-      courseCell.append(link, assignmentsDropdown(String(match.courseId), assignmentRequests));
+      courseCell.append(link, assignmentsDropdown(String(match.courseId), assignmentRequests),
+        assignmentsDropdown(String(match.courseId), testRequests, true));
     } else {
       courseCell.textContent = match.course || "";
     }

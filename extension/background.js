@@ -31,6 +31,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, error: { message: "Could not load assignments." } }));
     return true;
   }
+  if (message.type === "D2L_TESTS_LIST") {
+    D2LM1.fetchReadOperation("tests.list", { courseId: message.courseId }, fetch).then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: { message: "Could not load tests." } }));
+    return true;
+  }
 });
 
 chrome.runtime.onStartup.addListener(ensureNativePort);
@@ -105,10 +110,10 @@ function handleNativeMessage(message) {
 }
 
 async function handleHostRequest(message) {
-  const supported = ["ping", "whoami", "api.versions", "courses.page", "content.list", "students.list"];
+  const supported = ["ping", "whoami", "api.versions", "courses.page", "content.list", "students.list", "assignments.list", "tests.list"];
   if (!nativePort || !supported.includes(message.operation) ||
       !message.params || typeof message.params !== "object" || Array.isArray(message.params) ||
-      Object.keys(message.params).length !== (["courses.page", "content.list", "students.list"].includes(message.operation) ? 1 : 0)) {
+      Object.keys(message.params).length !== (["courses.page", "content.list", "students.list", "assignments.list", "tests.list"].includes(message.operation) ? 1 : 0)) {
     return;
   }
   let response;
