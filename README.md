@@ -84,6 +84,7 @@ The examples assume `d2l` is on your `PATH`. All API operations are read-only an
 | `d2l content list --course ID` | List root content items in a course, with item ID, title, and type. `ID` must be numeric. |
 | `d2l students list --course CODE_OR_ID` | List student ID and name from one course's classlist. |
 | `d2l students search NAME [--assignments] [--tests]` | Search current-term classlists. Optionally include assignment and test names with editor links for each matched course. |
+| `d2l students search --student-id ID [--assignments] [--tests]` | Find a student by nine-digit student ID in your current-term courses, optionally including assignments and tests. |
 
 Examples:
 
@@ -99,6 +100,7 @@ d2l students list --course 302b
 d2l students search "Doe, John"
 d2l students search "John Doe" --format json
 d2l students search Jack --assignments --tests
+d2l students search --student-id 000980443 --assignments --tests
 d2l students search John --format csv > matches.csv
 ```
 
@@ -107,6 +109,8 @@ For `students list`, the course selector can be a numeric Brightspace course ID,
 `students search` accepts `Last, First`, `First Last`, or a single first or last name. Exact matching ignores order and punctuation and matches whole name tokens. It lists exact matches first, followed by up to 25 similar names ranked by closeness. When it shows similar names, it prints the counts to stderr. Output includes student ID, name, course ID, and course name. It searches your current-term course offerings. A student enrolled in multiple matching courses appears once per course. This command may take longer because it reads each current-term classlist.
 
 Add `--assignments`, `--tests`, or both to include each matched course's activity names and editor URLs, for example `d2l students search jack --assignments --tests`. JSON includes arrays of names and URLs. CSV contains those arrays as JSON in the corresponding columns. The extension and native host must be updated for these options.
+
+Use `--student-id` with the nine-digit Brightspace username to match one student exactly, including leading zeroes. The search checks the classlists of your current-term courses and lists every matching course.
 
 `courses list` emits only `id` and `name` in table, CSV, and JSON output. `students list` emits `student_id` and `name`; the ID is the nine-digit Brightspace username when available. Course and classlist visibility depend on your Brightspace permissions. Redirected output files may contain student information, so store and share them appropriately.
 

@@ -1,21 +1,40 @@
 {
   "manifest_version": 3,
   "name": "Brightspace D2L Helper",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Helpful tools for SAIT Brightspace, including student search and the read-only CLI bridge.",
-  "permissions": ["activeTab", "nativeMessaging", "storage"],
-  "host_permissions": ["https://learn.sait.ca/*"],
+  "permissions": [
+    "activeTab",
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://learn.sait.ca/*"
+  ],
   "icons": {
     "16": "d2l-favicon.png",
     "32": "d2l-favicon.png",
     "48": "d2l-favicon.png",
     "128": "d2l-favicon.png"
   },
-  "action": { "default_title": "Brightspace D2L Helper", "default_popup": "popup.html", "default_icon": "d2l-favicon.png" },
-  "background": { "service_worker": "background.js" },
-  "content_scripts": [{
-    "matches": ["https://learn.sait.ca/*"],
-    "js": ["core.js", "content.js"],
-    "run_at": "document_idle"
-  }]
+  "action": {
+    "default_title": "Brightspace D2L Helper",
+    "default_popup": "popup.html",
+    "default_icon": "d2l-favicon.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://learn.sait.ca/*"
+      ],
+      "js": [
+        "core.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

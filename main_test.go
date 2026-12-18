@@ -10,6 +10,22 @@ import (
 	"d2l-cli/internal/native"
 )
 
+func TestStudentSearchByIDOptions(t *testing.T) {
+	command, format, _, id, err := parseCLI([]string{"students", "search", "--student-id", "000980443", "--assignments", "--tests", "--format", "json"})
+	if err != nil || command != "students search" || format != "json" || id != "000980443" {
+		t.Fatalf("student ID search parsed as %q, %q, %q, %v", command, format, id, err)
+	}
+	for _, args := range [][]string{
+		{"students", "search", "--student-id", "980443"},
+		{"students", "search", "Jack", "--student-id", "000980443"},
+		{"students", "search", "--student-id", "000980443", "Jack"},
+	} {
+		if _, _, _, _, err := parseCLI(args); err == nil {
+			t.Errorf("expected invalid arguments: %q", args)
+		}
+	}
+}
+
 func TestNativeHostArgsAcceptChromeInvocationAndManualSubcommand(t *testing.T) {
 	origin := "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
 	for _, args := range [][]string{{origin}, {"native-host", origin}} {

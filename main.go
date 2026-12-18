@@ -107,12 +107,14 @@ func printUsage(w io.Writer, topic string) {
 Usage:
   d2l students list --course COURSE [--format table|json|csv]
   d2l students search NAME [--assignments] [--tests] [--format table|json|csv]
+  d2l students search --student-id ID [--assignments] [--tests] [--format table|json|csv]
 
 Examples:
   d2l students list --course 302b
   d2l students list --course CPSY-302-B --format csv
   d2l students search "John Doe"
   d2l students search "Doe, John" --format json
+  d2l students search --student-id 000980443 --assignments --tests
 
 COURSE can be a numeric course ID, full course code, or unique short code.
 Search checks current-term courses and shows exact name matches before up to 25 similar names.`)
@@ -158,6 +160,7 @@ Usage:
   d2l content list --course ID [--format table|json|csv]
   d2l students list --course COURSE [--format table|json|csv]
   d2l students search NAME [--assignments] [--tests] [--format table|json|csv]
+  d2l students search --student-id ID [--assignments] [--tests] [--format table|json|csv]
 
 Examples:
   d2l courses list
@@ -234,13 +237,21 @@ func runCLI(args []string, stdout, stderr io.Writer, socketPath string) error {
 		return writeStudents(stdout, students, format)
 	}
 	if command == "students search" {
-		result, err := searchCurrentTermStudents(ctx, socketPath, courseID, time.Now())
+		byStudentID := false
+		for _, arg := range args {
+			if arg == "--student-id" {
+				byStudentID = true
+			}
+		}
+		result, err := searchCurrentTermStudents(ctx, socketPath, courseID, time.Now(), byStudentID)
 		if err != nil {
 			fmt.Fprintln(stderr, "Could not search students: "+safeCLIErr(err))
 			return err
 		}
 		similarCount := len(result.Matches) - result.ExactMatchCount
-		if len(result.Matches) == 0 {
+		if len(result.Matches) == 0 && byStudentID {
+			fmt.Fprintln(stderr, "No student with that ID was found in your current-term courses.")
+		} else if len(result.Matches) == 0 {
 			fmt.Fprintln(stderr, "No exact match or similar names found.")
 		} else if similarCount > 0 {
 			fmt.Fprintf(stderr, "Exact matches: %d. Similar names: %d (listed after exact matches).\n", result.ExactMatchCount, similarCount)
@@ -343,6 +354,7 @@ func safeCLIErr(err error) string {
 
 func parseCLI(args []string) (command, format string, active bool, course string, err error) {
 	all := false
+	byStudentID := false
 	activityFlags := make(map[string]bool)
 	if len(args) == 1 && args[0] == "status" {
 		return "status", "table", false, "", nil
@@ -362,6 +374,9 @@ func parseCLI(args []string) (command, format string, active bool, course string
 	}
 	for i := 2; i < len(args); i++ {
 		if command == "students search" && !strings.HasPrefix(args[i], "--") {
+			if byStudentID {
+				return "", "", false, "", fmt.Errorf("student ID cannot be combined with a name")
+			}
 			if course != "" {
 				course += " "
 			}
@@ -369,6 +384,16 @@ func parseCLI(args []string) (command, format string, active bool, course string
 			continue
 		}
 		switch args[i] {
+		case "--student-id":
+			if command != "students search" || byStudentID || course != "" || i+1 >= len(args) {
+				return "", "", false, "", fmt.Errorf("invalid student ID")
+			}
+			i++
+			course = args[i]
+			if len(course) != 9 || !decimalID(course) {
+				return "", "", false, "", fmt.Errorf("student ID must be nine digits")
+			}
+			byStudentID = true
 		case "--assignments", "--tests":
 			if command != "students search" || activityFlags[args[i]] {
 				return "", "", false, "", fmt.Errorf("invalid option")
@@ -415,7 +440,7 @@ func parseCLI(args []string) (command, format string, active bool, course string
 		}
 		return "", "", false, "", fmt.Errorf("course is required")
 	}
-	if command == "students search" && !validStudentNameQuery(course) {
+	if command == "students search" && !byStudentID && !validStudentNameQuery(course) {
 		return "", "", false, "", fmt.Errorf("invalid student name")
 	}
 	return command, format, active, course, nil
@@ -781,7 +806,7 @@ func selectStudentMatches(candidates []studentMatch, query string) studentSearch
 	}
 }
 
-func searchCurrentTermStudents(ctx context.Context, socket, query string, now time.Time) (studentSearchResult, error) {
+func searchCurrentTermStudents(ctx context.Context, socket, query string, now time.Time, byStudentID bool) (studentSearchResult, error) {
 	courses, err := listCourses(ctx, socket, false)
 	if err != nil {
 		return studentSearchResult{}, fmt.Errorf("could not list current courses")
@@ -799,6 +824,16 @@ func searchCurrentTermStudents(ctx context.Context, socket, query string, now ti
 		for _, student := range students {
 			candidates = append(candidates, studentMatch{StudentID: student.StudentID, Name: student.DisplayName, CourseID: course.ID, Course: course.Name})
 		}
+	}
+	if byStudentID {
+		matches := make([]studentMatch, 0)
+		for _, match := range candidates {
+			if match.StudentID == query {
+				matches = append(matches, match)
+			}
+		}
+		matches = uniqueStudentMatches(matches)
+		return studentSearchResult{Matches: matches, ExactMatchCount: len(matches)}, nil
 	}
 	return selectStudentMatches(candidates, query), nil
 }
