@@ -332,7 +332,7 @@
     }
     return [...unique.values()];
   }
-  async function searchStudents(query, fetchImpl, now) {
+  async function searchStudents(query, fetchImpl, now, readOperation = fetchReadOperation) {
     const normalized = normalizeSearch(query);
     if (!normalized || normalized.length > 128) return { ok: false, error: { message: "Enter a student name (up to 128 characters)." } };
     const terms = normalized.split(/\s+/).filter(Boolean);
@@ -340,7 +340,7 @@
     const coursesById = new Map();
     let bookmark = "";
     for (let page = 0; page < 100; page++) {
-      const response = await fetchReadOperation("courses.page", { bookmark }, fetchImpl);
+      const response = await readOperation("courses.page", { bookmark }, fetchImpl);
       if (!response.ok) return response;
       const data = response.data;
       for (const course of data.courses) {
@@ -359,7 +359,7 @@
     const courses = [...coursesById.values()];
     const candidates = [];
     for (const course of courses) {
-      const response = await fetchReadOperation("students.list", { courseId: course.id }, fetchImpl);
+      const response = await readOperation("students.list", { courseId: course.id }, fetchImpl);
       if (!response.ok) return { ...response, error: { ...response.error, message: `${response.error.message} Course: ${course.code || course.name}.` } };
       for (const student of response.data.students) {
         const name = normalizeSearch(student.displayName);

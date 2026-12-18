@@ -9,6 +9,7 @@ const nativeMessage = document.getElementById("native-message");
 const searchForm = document.getElementById("student-search-form");
 const searchButton = document.getElementById("student-search-button");
 const searchInput = document.getElementById("student-query");
+const refreshStudentCache = document.getElementById("refresh-student-cache");
 const searchStatus = document.getElementById("student-search-status");
 const studentResultBody = document.getElementById("student-results");
 const SEARCH_CACHE_KEY = "studentSearchCache";
@@ -55,8 +56,8 @@ function sendWorker() {
     else resolve(response || { ok: false, error: "Service-worker diagnostic did not respond." });
   }));
 }
-function sendStudentSearch(query) {
-  return new Promise(resolve => chrome.runtime.sendMessage({ type: "D2L_STUDENT_SEARCH", query }, response => {
+function sendStudentSearch(query, refresh) {
+  return new Promise(resolve => chrome.runtime.sendMessage({ type: "D2L_STUDENT_SEARCH", query, refresh }, response => {
     if (chrome.runtime.lastError) resolve({ ok: false, error: { message: "Student search service did not respond. Reload the extension and retry." } });
     else resolve(response || { ok: false, error: { message: "Student search service did not respond." } });
   }));
@@ -192,13 +193,13 @@ function clearSearchResult(expired) {
   searchStatus.className = "status";
   searchStatus.textContent = expired ? "Search result expired after one minute. Run the search again." : "Open a Brightspace tab at learn.sait.ca to search.";
 }
-function showStudentSearch({ searchedCourses, term, exactMatches, suggestions }) {
+function showStudentSearch({ searchedCourses, term, exactMatches, suggestions, cached }) {
   renderStudents(exactMatches, suggestions);
   const courseSummary = `Searched ${searchedCourses} ${term} course${searchedCourses === 1 ? "" : "s"}.`;
   const exactSummary = exactMatches.length === 1 ? "1 exact match" : `${exactMatches.length} exact matches`;
   const similarSummary = suggestions.length === 1 ? "1 similar name" : `${suggestions.length} similar names`;
   searchStatus.className = exactMatches.length ? "status match-exact" : "status match-suggestions";
-  searchStatus.textContent = `${courseSummary} Found ${exactSummary}${suggestions.length ? ` and ${similarSummary}` : ""}.`;
+  searchStatus.textContent = `${courseSummary} Found ${exactSummary}${suggestions.length ? ` and ${similarSummary}` : ""}.${cached ? " Using cached student lists." : ""}`;
 }
 async function restoreSearchCache() {
   const cache = await readSearchCache();
@@ -228,11 +229,16 @@ function browserVersion() {
 
 restoreSearchCache().catch(() => {});
 
-searchForm.addEventListener("submit", async event => {
+refreshStudentCache.addEventListener("click", () => runStudentSearch(true));
+searchForm.addEventListener("submit", event => {
   event.preventDefault();
+  runStudentSearch(false);
+});
+async function runStudentSearch(refresh) {
   const query = searchInput.value.trim();
   if (!query) { searchStatus.textContent = "Enter a student name to search."; return; }
   searchButton.disabled = true;
+  refreshStudentCache.disabled = true;
   searchStatus.className = "status";
   searchStatus.textContent = "Checking the active tab…";
   studentResultBody.replaceChildren();
@@ -248,7 +254,7 @@ searchForm.addEventListener("submit", async event => {
       return;
     }
     searchStatus.textContent = "Searching current-term courses…";
-    const response = await sendStudentSearch(query);
+    const response = await sendStudentSearch(query, refresh);
     if (!response.ok) {
       searchStatus.textContent = response.error && response.error.message || "Student search failed; check Brightspace access and retry.";
       return;
@@ -265,6 +271,7 @@ searchForm.addEventListener("submit", async event => {
       searchedCourses: response.data.searchedCourses,
       exactMatches: response.data.exactMatches,
       suggestions: response.data.suggestions,
+      cached: response.data.cached,
       expiresAt: Date.now() + 60_000
     };
     if (await writeSearchCache(cache)) {
@@ -275,8 +282,8 @@ searchForm.addEventListener("submit", async event => {
     }
   } catch (_) {
     searchStatus.textContent = "Student search failed. Reload the extension and Brightspace tab, then retry.";
-  } finally { searchButton.disabled = false; }
-});
+  } finally { searchButton.disabled = false; refreshStudentCache.disabled = false; }
+}
 
 runButton.addEventListener("click", async () => {
   runButton.disabled = true;

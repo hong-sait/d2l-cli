@@ -83,7 +83,7 @@ The examples assume `d2l` is on your `PATH`. All API operations are read-only an
 | `d2l courses list --active` | Keep only courses whose API active flag is true. May be combined with `--all`. |
 | `d2l content list --course ID` | List root content items in a course, with item ID, title, and type. `ID` must be numeric. |
 | `d2l students list --course CODE_OR_ID` | List student ID and name from one course's classlist. |
-| `d2l students search NAME` | Search classlists across your current-term courses and show matching student and course details. |
+| `d2l students search NAME [--assignments] [--tests]` | Search current-term classlists. Optionally include assignment and test names with editor links for each matched course. |
 
 Examples:
 
@@ -98,6 +98,7 @@ d2l students list --course cpsy302b
 d2l students list --course 302b
 d2l students search "Doe, John"
 d2l students search "John Doe" --format json
+d2l students search Jack --assignments --tests
 d2l students search John --format csv > matches.csv
 ```
 
