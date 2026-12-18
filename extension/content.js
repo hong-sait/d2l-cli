@@ -25,7 +25,10 @@ function revealAssignmentAvailability(deadline) {
   const button = host?.shadowRoot?.querySelector("button.d2l-collapsible-panel-opener[aria-expanded]");
   if (button?.getAttribute("aria-expanded") === "true") return;
   if (button?.getAttribute("aria-expanded") === "false" && !button.disabled) {
-    button.click();
+    // Allow the editor to finish applying its initial panel state before opening it.
+    setTimeout(() => {
+      if (button.isConnected && button.getAttribute("aria-expanded") === "false") button.click();
+    }, 1000);
     return;
   }
   if (performance.now() < deadline) setTimeout(() => revealAssignmentAvailability(deadline), 100);
